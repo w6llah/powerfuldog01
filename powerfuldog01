@@ -1,0 +1,527 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local Player = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- SETTINGS
+local Enabled = false
+local WallCheck = false
+local FOV = 120
+local Smoothness = 0.15
+local currentTarget = nil
+local ESPEnabled = false
+
+-- COLOURS
+local COL_ON  = Color3.fromRGB(30, 180, 80)
+local COL_OFF = Color3.fromRGB(60, 60, 60)
+local COL_BTN = Color3.fromRGB(20, 110, 55)
+
+-- ═══════════════════════════════════════════
+--  GUI ROOT
+-- ═══════════════════════════════════════════
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "TargetingUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true   -- FIX: prevents the 36px Roblox top-bar offset
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = Player:WaitForChild("PlayerGui")
+
+local FULL_H = 310
+local MINI_H = 44
+local GUI_W  = 260
+
+-- Scrollable content height (content is taller than visible area → scroll)
+local CONTENT_H = 290
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, GUI_W, 0, FULL_H)
+Main.Position = UDim2.new(0, 16, 0.5, -FULL_H/2)
+Main.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
+Main.Parent = ScreenGui
+
+local UICornerMain = Instance.new("UICorner")
+UICornerMain.CornerRadius = UDim.new(0, 14)
+UICornerMain.Parent = Main
+
+local Gradient = Instance.new("UIGradient")
+Gradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0,    Color3.fromRGB(10, 70, 35)),
+    ColorSequenceKeypoint.new(0.5,  Color3.fromRGB(4, 28, 14)),
+    ColorSequenceKeypoint.new(1,    Color3.fromRGB(0, 0, 0)),
+})
+Gradient.Rotation = 90
+Gradient.Parent = Main
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(0, 180, 70)
+Stroke.Thickness = 1.2
+Stroke.Transparency = 0.5
+Stroke.Parent = Main
+
+-- ═══════════════════════════════════════════
+--  TITLE BAR
+-- ═══════════════════════════════════════════
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, MINI_H)
+TitleBar.BackgroundTransparency = 1
+TitleBar.Parent = Main
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -54, 1, 0)
+Title.Position = UDim2.new(0, 14, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "@dogedog67 war tool"
+Title.TextColor3 = Color3.new(1,1,1)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 16
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TitleBar
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 28, 0, 24)
+MinBtn.Position = UDim2.new(1, -36, 0.5, -12)
+MinBtn.BackgroundColor3 = Color3.fromRGB(190, 40, 40)
+MinBtn.Text = "−"
+MinBtn.TextColor3 = Color3.new(1,1,1)
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 18
+MinBtn.BorderSizePixel = 0
+MinBtn.Parent = TitleBar
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0,8)
+
+-- ═══════════════════════════════════════════
+--  TAB BAR
+-- ═══════════════════════════════════════════
+local TabBar = Instance.new("Frame")
+TabBar.Size = UDim2.new(1, -14, 0, 28)
+TabBar.Position = UDim2.new(0, 7, 0, MINI_H + 4)
+TabBar.BackgroundTransparency = 1
+TabBar.Parent = Main
+
+local function makeTab(text, xScale)
+    local t = Instance.new("TextButton")
+    t.Size = UDim2.new(0.5, -3, 1, 0)
+    t.Position = UDim2.new(xScale, xScale == 0 and 0 or 6, 0, 0)
+    t.BackgroundColor3 = Color3.fromRGB(18, 75, 40)
+    t.Text = text
+    t.TextColor3 = Color3.new(1,1,1)
+    t.Font = Enum.Font.GothamSemibold
+    t.TextSize = 12
+    t.BorderSizePixel = 0
+    t.Parent = TabBar
+    Instance.new("UICorner", t).CornerRadius = UDim.new(0,7)
+    return t
+end
+
+local Tab1 = makeTab("Aimbot", 0)
+local Tab2 = makeTab("Visuals", 0.5)
+Tab1.BackgroundColor3 = Color3.fromRGB(0, 145, 58)
+
+local Divider = Instance.new("Frame")
+Divider.Size = UDim2.new(1, -14, 0, 1)
+Divider.Position = UDim2.new(0, 7, 0, MINI_H + 36)
+Divider.BackgroundColor3 = Color3.fromRGB(0, 180, 70)
+Divider.BackgroundTransparency = 0.55
+Divider.BorderSizePixel = 0
+Divider.Parent = Main
+
+-- ═══════════════════════════════════════════
+--  SCROLL FRAME  (one per page, fits inside)
+-- ═══════════════════════════════════════════
+local PAGE_TOP = MINI_H + 40
+local PAGE_H   = FULL_H - PAGE_TOP
+
+local function makeScrollFrame(parent)
+    local sf = Instance.new("ScrollingFrame")
+    sf.Size = UDim2.new(1, -8, 0, PAGE_H)   -- 8px gap: 4 left, 4 right of scrollbar
+    sf.Position = UDim2.new(0, 0, 0, PAGE_TOP)
+    sf.BackgroundTransparency = 1
+    sf.BorderSizePixel = 0
+    sf.CanvasSize = UDim2.new(0, 0, 0, CONTENT_H)
+    sf.ScrollBarThickness = 4
+    sf.ScrollBarImageColor3 = Color3.fromRGB(0, 180, 70)
+    sf.ScrollBarImageTransparency = 0.3
+    sf.ScrollingDirection = Enum.ScrollingDirection.Y
+    sf.ElasticBehavior = Enum.ElasticBehavior.Never
+    sf.Parent = parent
+    return sf
+end
+
+local Scroll1 = makeScrollFrame(Main)
+local Scroll2 = makeScrollFrame(Main)
+Scroll2.Visible = false
+
+-- ═══════════════════════════════════════════
+--  HELPERS
+-- ═══════════════════════════════════════════
+local function createToggle(parent, labelText, initState, posY, onToggle)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, -14, 0, 34)
+    row.Position = UDim2.new(0, 7, 0, posY)
+    row.BackgroundTransparency = 1
+    row.Parent = parent
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.6, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = labelText
+    lbl.TextColor3 = Color3.new(1,1,1)
+    lbl.Font = Enum.Font.GothamSemibold
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 62, 0, 24)
+    btn.Position = UDim2.new(1, -62, 0.5, -12)
+    btn.BackgroundColor3 = initState and COL_ON or COL_OFF
+    btn.Text = initState and "ON" or "OFF"
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 12
+    btn.BorderSizePixel = 0
+    btn.Parent = row
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0,7)
+
+    local state = initState
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        btn.BackgroundColor3 = state and COL_ON or COL_OFF
+        btn.Text = state and "ON" or "OFF"
+        onToggle(state)
+    end)
+    return btn
+end
+
+local function createSlider(parent, labelText, initVal, posY, minV, maxV, step, fmt, onChange)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, -14, 0, 50)
+    row.Position = UDim2.new(0, 7, 0, posY)
+    row.BackgroundTransparency = 1
+    row.Parent = parent
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, 18)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = labelText .. ": " .. string.format(fmt, initVal)
+    lbl.TextColor3 = Color3.fromRGB(160, 240, 190)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 11
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local function makeBtn(txt, xScale)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(0.46, 0, 0, 26)
+        b.Position = UDim2.new(xScale, 0, 0, 20)
+        b.BackgroundColor3 = COL_BTN
+        b.Text = txt
+        b.TextColor3 = Color3.new(1,1,1)
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 15
+        b.BorderSizePixel = 0
+        b.Parent = row
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0,7)
+        return b
+    end
+
+    local val = initVal
+    local bM = makeBtn("−", 0)
+    local bP = makeBtn("+", 0.54)
+
+    local function update(v)
+        val = math.clamp(v, minV, maxV)
+        lbl.Text = labelText .. ": " .. string.format(fmt, val)
+        onChange(val)
+    end
+    bM.MouseButton1Click:Connect(function() update(val - step) end)
+    bP.MouseButton1Click:Connect(function() update(val + step) end)
+end
+
+-- ═══════════════════════════════════════════
+--  PAGE 1 — AIMBOT
+-- ═══════════════════════════════════════════
+local HKLabel = Instance.new("TextLabel")
+HKLabel.Size = UDim2.new(1, -10, 0, 24)
+HKLabel.Position = UDim2.new(0, 5, 0, 2)
+HKLabel.BackgroundTransparency = 1
+HKLabel.Text = "Auto-locks in FOV  •  Tab = clear  •  L = hide"
+HKLabel.TextColor3 = Color3.fromRGB(100, 190, 130)
+HKLabel.Font = Enum.Font.Gotham
+HKLabel.TextSize = 10
+HKLabel.TextWrapped = true
+HKLabel.Parent = Scroll1
+
+createToggle(Scroll1, "Aimbot", Enabled, 30, function(s)
+    Enabled = s
+    if not Enabled then currentTarget = nil end
+end)
+
+createToggle(Scroll1, "Wall Check", WallCheck, 70, function(s)
+    WallCheck = s
+end)
+
+createSlider(Scroll1, "FOV Radius", FOV, 110, 20, 400, 10, "%d", function(v)
+    FOV = v
+end)
+
+createSlider(Scroll1, "Smoothness", Smoothness, 165, 0.01, 0.99, 0.02, "%.2f", function(v)
+    Smoothness = v
+end)
+
+-- ═══════════════════════════════════════════
+--  PAGE 2 — VISUALS
+-- ═══════════════════════════════════════════
+local showFOVCircle = true
+
+createToggle(Scroll2, "Outline ESP", ESPEnabled, 8, function(s)
+    ESPEnabled = s
+    if not ESPEnabled then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= Player and plr.Character then
+                local hl = plr.Character:FindFirstChild("ESP_Highlight")
+                if hl then hl:Destroy() end
+            end
+        end
+    end
+end)
+
+createToggle(Scroll2, "FOV Circle", showFOVCircle, 48, function(s)
+    showFOVCircle = s
+    FOVCircle.Visible = s
+end)
+
+local vLbl = Instance.new("TextLabel")
+vLbl.Size = UDim2.new(1, -14, 0, 50)
+vLbl.Position = UDim2.new(0, 7, 0, 96)
+vLbl.BackgroundTransparency = 1
+vLbl.TextColor3 = Color3.fromRGB(110, 180, 140)
+vLbl.Font = Enum.Font.Gotham
+vLbl.TextSize = 11
+vLbl.TextWrapped = true
+vLbl.TextXAlignment = Enum.TextXAlignment.Left
+vLbl.Parent = Scroll2
+
+-- ═══════════════════════════════════════════
+--  FOV CIRCLE
+--  Uses AnchorPoint = 0.5,0.5 + Position 0.5,0.5
+--  so it is ALWAYS perfectly centred on screen
+--  regardless of inset / viewport size.
+-- ═══════════════════════════════════════════
+FOVCircle = Instance.new("Frame")
+FOVCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+FOVCircle.Position    = UDim2.new(0.5, 0, 0.5, 0)
+FOVCircle.BackgroundTransparency = 1
+FOVCircle.BorderSizePixel = 0
+FOVCircle.ZIndex = 10
+FOVCircle.Parent = ScreenGui
+
+local FOVStroke = Instance.new("UIStroke")
+FOVStroke.Color = Color3.fromRGB(0, 255, 100)
+FOVStroke.Thickness = 1.5
+FOVStroke.Transparency = 0.15
+FOVStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+FOVStroke.Parent = FOVCircle
+
+Instance.new("UICorner", FOVCircle).CornerRadius = UDim.new(1, 0)
+
+-- ═══════════════════════════════════════════
+--  DRAGGING
+-- ═══════════════════════════════════════════
+local dragging, dragStart, startPos = false, nil, nil
+
+TitleBar.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true; dragStart = i.Position; startPos = Main.Position
+    end
+end)
+UIS.InputChanged:Connect(function(i)
+    if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
+        local d = i.Position - dragStart
+        Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+                                   startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    end
+end)
+TitleBar.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+end)
+
+-- ═══════════════════════════════════════════
+--  MINIMIZE
+-- ═══════════════════════════════════════════
+local activeTab = 1
+local minimized = false
+
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    if minimized then
+        Main.Size = UDim2.new(0, GUI_W, 0, MINI_H)
+        TabBar.Visible = false; Divider.Visible = false
+        Scroll1.Visible = false; Scroll2.Visible = false
+        MinBtn.Text = "+"
+    else
+        Main.Size = UDim2.new(0, GUI_W, 0, FULL_H)
+        TabBar.Visible = true; Divider.Visible = true
+        Scroll1.Visible = (activeTab == 1)
+        Scroll2.Visible = (activeTab == 2)
+        MinBtn.Text = "−"
+    end
+end)
+
+-- ═══════════════════════════════════════════
+--  TABS
+-- ═══════════════════════════════════════════
+Tab1.MouseButton1Click:Connect(function()
+    activeTab = 1
+    Scroll1.Visible = true; Scroll2.Visible = false
+    Tab1.BackgroundColor3 = Color3.fromRGB(0, 145, 58)
+    Tab2.BackgroundColor3 = Color3.fromRGB(18, 75, 40)
+end)
+Tab2.MouseButton1Click:Connect(function()
+    activeTab = 2
+    Scroll1.Visible = false; Scroll2.Visible = true
+    Tab1.BackgroundColor3 = Color3.fromRGB(18, 75, 40)
+    Tab2.BackgroundColor3 = Color3.fromRGB(0, 145, 58)
+end)
+
+-- ═══════════════════════════════════════════
+--  HOTKEYS
+-- ═══════════════════════════════════════════
+UIS.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.Tab then currentTarget = nil end
+    if input.KeyCode == Enum.KeyCode.L   then Main.Visible = not Main.Visible end
+end)
+
+-- ═══════════════════════════════════════════
+--  LINE OF SIGHT
+-- ═══════════════════════════════════════════
+local function hasLineOfSight(targetPart)
+    if not WallCheck then return true end
+    if not Player.Character then return true end
+    local origin = Camera.CFrame.Position
+    local dir = (targetPart.Position - origin).Unit * 2000
+    local rp = RaycastParams.new()
+    rp.FilterDescendantsInstances = {Player.Character}
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    local res = workspace:Raycast(origin, dir, rp)
+    if res and res.Instance then
+        return res.Instance:IsDescendantOf(targetPart.Parent)
+    end
+    return true
+end
+
+-- ═══════════════════════════════════════════
+--  GET CLOSEST IN FOV  — targets HEAD
+-- ═══════════════════════════════════════════
+local function GetClosestPlayer()
+    -- Use the true screen centre in pixels
+    local cx = Camera.ViewportSize.X * 0.5
+    local cy = Camera.ViewportSize.Y * 0.5
+    local center = Vector2.new(cx, cy)
+
+    local bestPart, bestDist = nil, math.huge
+
+    for _, target in ipairs(Players:GetPlayers()) do
+        if target == Player then continue end
+        local char = target.Character
+        if not char then continue end
+        local head = char:FindFirstChild("Head")
+        local hrp  = char:FindFirstChild("HumanoidRootPart")
+        local hum  = char:FindFirstChildOfClass("Humanoid")
+        if not head or not hrp or not hum or hum.Health <= 0 then continue end
+
+        local sp, onScreen = Camera:WorldToViewportPoint(head.Position)
+        if not onScreen then continue end
+
+        local dist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+        if dist <= FOV and dist < bestDist and hasLineOfSight(head) then
+            bestDist = dist
+            bestPart = head
+        end
+    end
+    return bestPart
+end
+
+-- ═══════════════════════════════════════════
+--  ESP
+-- ═══════════════════════════════════════════
+local espTimer = 0
+
+local function updateESP()
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == Player then continue end
+        local char = plr.Character
+        if not char then continue end
+        local hl = char:FindFirstChild("ESP_Highlight")
+        if ESPEnabled then
+            if not hl then
+                hl = Instance.new("Highlight")
+                hl.Name = "ESP_Highlight"
+                hl.FillTransparency = 1
+                hl.OutlineColor = Color3.fromRGB(0, 255, 100)
+                hl.OutlineTransparency = 0
+                hl.Parent = char
+            end
+        else
+            if hl then hl:Destroy() end
+        end
+    end
+end
+
+-- Also apply ESP to characters that spawn mid-session
+Players.PlayerAdded:Connect(function(plr)
+    plr.CharacterAdded:Connect(function() espTimer = 0 end)
+end)
+for _, plr in ipairs(Players:GetPlayers()) do
+    if plr ~= Player then
+        plr.CharacterAdded:Connect(function() espTimer = 0 end)
+    end
+end
+
+-- ═══════════════════════════════════════════
+--  MAIN LOOP
+-- ═══════════════════════════════════════════
+RunService.RenderStepped:Connect(function(dt)
+
+    -- FOV circle: always perfectly centred using AnchorPoint
+    FOVCircle.Size = UDim2.new(0, FOV * 2, 0, FOV * 2)
+    -- Position stays at 0.5, 0.5 (set at creation) — no math needed
+
+    -- Aimbot
+    if Enabled then
+        -- Auto-find: every frame pick the closest head in FOV
+        local candidate = GetClosestPlayer()
+
+        if candidate then
+            -- If candidate changed, switch smoothly
+            currentTarget = candidate
+        elseif currentTarget then
+            -- No one in FOV — check if current is still valid
+            local hum = currentTarget.Parent and currentTarget.Parent:FindFirstChildOfClass("Humanoid")
+            if not currentTarget.Parent or not hum or hum.Health <= 0 then
+                currentTarget = nil
+            end
+        end
+
+        if currentTarget then
+            local alpha = 1 - (1 - Smoothness) ^ (dt * 60)
+            local desired = CFrame.lookAt(Camera.CFrame.Position, currentTarget.Position)
+            Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+        end
+    else
+        currentTarget = nil
+    end
+
+    -- ESP (throttled to 10fps)
+    espTimer += dt
+    if espTimer >= 0.1 then
+        espTimer = 0
+        updateESP()
+    end
+end)
+
+print("@dogedog67 v3 loaded")
